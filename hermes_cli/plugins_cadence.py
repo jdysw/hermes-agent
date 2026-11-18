@@ -199,7 +199,7 @@ def _auto_apply(updates: list, checked_installs: dict, apply_updates_fn: Callabl
     from hermes_cli.plugins_cmd_catalog import RepinConsentRequired
 
     for r in updates:
-        if getattr(r, "klass", "") not in ("git", "catalog", "drift"):  # cn: drift 纳入（本地补丁）
+        if getattr(r, "klass", "") not in ("git", "catalog"):
             continue
         if held_with_ref(checked_installs.get(r.name)):
             log.info("plugin %s not auto-updated: %s", r.name, HELD_WITH_REF.format(name=r.name))
@@ -274,7 +274,6 @@ def _run_check_locked(
     # reviewed sha, tracked git pulls), scan-gated by the update path itself, which also refuses a
     # widened catalog pin or a too-new requires_hermes without a terminal. Pinned/manual/drift/pip
     # are never auto-applied (their update_available is False/None or their class excludes it).
-    # cn: drift 行也纳入自动应用（本地补丁，见上游 _auto_apply 的 klass 白名单）
     if apply_updates_fn and updates and auto_apply_enabled(config_get):
         _auto_apply(updates, checked_installs, apply_updates_fn, log)
 

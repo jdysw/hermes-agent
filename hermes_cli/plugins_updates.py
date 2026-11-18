@@ -16,8 +16,8 @@ from __future__ import annotations
 
 import importlib.metadata
 import json
+import os
 import re
-import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -85,6 +85,15 @@ def _read_manifest_field(plugin_dir: Path, key: str) -> Optional[str]:
     return value.strip() if isinstance(value, str) and value.strip() else None
 
 
+def _self_cloned_next_step(path: Path) -> str:
+    from pm.filesystem import is_junction
+
+    if path.is_symlink() or is_junction(path):
+        # `adopt` refuses a link on purpose: Hermes never updates or deletes files outside its plugins dir.
+        return f"linked to {os.path.realpath(path)}; pull updates in that checkout"
+    return "self-cloned; run `hermes plugins adopt` first"
+
+
 def check_local_provenance(prov: Provenance) -> CheckResult:
     """Check installed provenance without fetching remote metadata."""
     result = CheckResult(name=prov.name, klass=prov.klass.value)
@@ -99,7 +108,7 @@ def check_local_provenance(prov: Provenance) -> CheckResult:
         )
         return result
     if prov.klass is ProvenanceClass.SELF_CLONED:
-        result.reason = "self-cloned; run `hermes plugins adopt` first"
+        result.reason = _self_cloned_next_step(prov.path)
         return result
 
     row = prov.row or {}
@@ -173,39 +182,7 @@ def check_provenanced(
         result.min_hermes = entry.requires_hermes or None
         return result
     result = check_local_provenance(prov)
-    if result.needs_fixing:
-        return result
-    if result.reason and prov.klass is ProvenanceClass.DRIFT:
-        # No-.git subdirectory installs: compare the recorded source by
-        # ls-remote, mirroring the git-row path so the cadence auto-apply
-        # can track them through the shared update pipeline (re-clone).
-        row = prov.row or {}
-        source = str(row.get("source") or "")
-        probe = source.split("#", 1)[0].strip()
-        result.current = row.get("revision") or None
-        if row.get("pinned") is True:
-            result.update_available = False
-            result.reason = f"pinned @ {(result.current or '')[:12] or 'sha'}"
-            return result
-        if not probe:
-            result.reason = "provenance drift — no recorded source; reinstall required"
-            return result
-        try:
-            head = ls_remote(probe)
-        except Exception as exc:
-            result.reason = f"ls-remote failed: {exc}"
-            return result
-        if not head:
-            result.reason = "ls-remote returned no head for the recorded source"
-            return result
-        result.latest = head
-        if not result.current or not _FULL_GIT_SHA_RE.fullmatch(str(result.current)):
-            result.reason = "remote head found but the install records no full revision sha to compare"
-            return result
-        result.update_available = head.lower() != str(result.current).lower()
-        result.reason = ""
-        return result
-    if result.reason:
+    if result.reason or result.needs_fixing:
         return result
     row = prov.row or {}
     saved = row.get("update_url") or None
@@ -433,15 +410,13 @@ def default_ls_remote(source: str) -> str:
     imports plugins_cmd (which lazily imports this module) — no import
     cycle at module load.
     """
-    from hermes_cli.plugins_cmd import _resolve_git_executable
+    from hermes_cli.plugins_cmd import _resolve_git_executable, _run_plugin_git
 
-    proc = subprocess.run(
-        [_resolve_git_executable() or "git", "ls-remote", source, "HEAD"],
-        capture_output=True,
-        text=True, encoding="utf-8", errors="replace",
-        timeout=30,
-        check=False,
-    )
+    # Through the plugin git runner, like clone and pull: no terminal and no ambient credential
+    # helper (PM's PortableGit names a GUI chooser there, which outlives the timeout below), and a
+    # stored credential only when the remote asks for one.
+    proc = _run_plugin_git(_resolve_git_executable() or "git", Path.cwd(), "ls-remote", source, "HEAD",
+                           timeout=30, auth_url=source)
     if proc.returncode != 0:
         raise RuntimeError((proc.stderr or "ls-remote failed").strip()[:200])
     # 'sha\trefs/heads/...' or empty
