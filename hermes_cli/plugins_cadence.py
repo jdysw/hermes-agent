@@ -199,7 +199,9 @@ def _auto_apply(updates: list, checked_installs: dict, apply_updates_fn: Callabl
     from hermes_cli.plugins_cmd_catalog import RepinConsentRequired
 
     for r in updates:
-        if getattr(r, "klass", "") not in ("git", "catalog"):
+        # Local patch 2026-10-16 (re-applied 2026-11-19): include drift rows so no-.git
+        # subdirectory installs ride the same auto-apply pipeline (see plugins_updates).
+        if getattr(r, "klass", "") not in ("git", "catalog", "drift"):
             continue
         if held_with_ref(checked_installs.get(r.name)):
             log.info("plugin %s not auto-updated: %s", r.name, HELD_WITH_REF.format(name=r.name))
