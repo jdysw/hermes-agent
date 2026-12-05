@@ -93,10 +93,10 @@ def test_mcp_actions_belong_to_mcp_targets_only():
     # The MCP verbs are in the enum for mcp:true targets only. The callback that an earlier
     # fold could not reach through registry.dispatch now arrives via the inline executor.
     enum = MANAGE_CONNECTIONS_SCHEMA["parameters"]["properties"]["action"]["enum"]
-    assert {"install", "enable", "authorize"} <= set(enum)
+    assert {"enable", "authorize"} <= set(enum) and "install" not in enum
 
-    out = json.loads(manage_connections({"action": "install", "connectors": ["linear"]}))
-    assert "mcp" in out["error"] and "install" in out["error"]
+    out = json.loads(manage_connections({"action": "enable", "connectors": ["linear"]}))
+    assert "mcp" in out["error"] and "enable" in out["error"]
 
     out = json.loads(
         manage_connections({"action": "connect", "connectors": [{"name": "linear", "mcp": True}]})
@@ -126,7 +126,7 @@ def _session_tool_names(enabled_toolsets, *, connectors, disabled_toolsets=None)
     check_fn, not about how many MCP servers the developer running the suite
     happens to have configured.
     """
-    from model_tools import _compute_tool_definitions
+    from tools.schemas import _compute_tool_definitions
     from tools.registry import invalidate_check_fn_cache
 
     with patch("tools.connectors.gateway.config.connectors_available",
@@ -230,7 +230,7 @@ def test_operator_can_still_turn_it_off(tmp_path, monkeypatch):
 
 
 def test_tool_is_never_deferrable():
-    from tools.tool_search import is_deferrable_tool_name
+    from tools.deferral import is_deferrable_tool_name
 
     # Core names short-circuit before the toolset check, so listing
     # "connections" in _DIRECT_SURFACE_TOOLSETS would be redundant.
